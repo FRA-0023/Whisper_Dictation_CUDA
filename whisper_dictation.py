@@ -253,11 +253,13 @@ def format_punctuation_and_vocabulary(text: str, custom_vocab: dict[str, str]) -
     text = re.sub(r'\s+([.,;:?!])', r'\1', text)
     text = re.sub(r'([.,;:?!])([A-Za-zÀ-ÿ0-9])', r'\1 \2', text)
 
-    # 4. Lettera maiuscola iniziale
+    # 5. Lettera maiuscola iniziale e dopo segni di interpunzione (.?! e a capo)
     if len(text) > 0 and text[0].isalpha():
         text = text[0].upper() + text[1:]
+    text = re.sub(r'([.?!]\s+)([a-zà-ÿ])', lambda m: m.group(1) + m.group(2).upper(), text)
+    text = re.sub(r'(\n\s*)([a-zà-ÿ])', lambda m: m.group(1) + m.group(2).upper(), text)
 
-    # 5. Punteggiatura terminale automatica
+    # 6. Punteggiatura terminale automatica
     if len(text) > 1 and text[-1] not in ('.', '?', '!', ':', ';', ',', '\n'):
         text = text + '.'
 
