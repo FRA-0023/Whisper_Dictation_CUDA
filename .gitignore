@@ -1,0 +1,20 @@
+# Virtual environments and dependencies
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Caches and build artifacts
+.pytest_cache/
+*.log
+scratch/
+.system_generated/
+
+# OS and IDE files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

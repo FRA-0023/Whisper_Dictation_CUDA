@@ -1,0 +1,158 @@
+# 🎙️ Whisper Dictation CUDA Daemon
+
+[![Language-Python](https://img.shields.io/badge/Language-Python%203.11-3776AB?style=flat&logo=python&logoColor=white)](https://www.python.org/)
+[![Engine-faster--whisper](https://img.shields.io/badge/Engine-faster--whisper%20(CTranslate2)-FF6F00?style=flat)](https://github.com/SYSTRAN/faster-whisper)
+[![Hardware-CUDA%20FP16](https://img.shields.io/badge/Compute-NVIDIA%20CUDA%20FP16-76B900?style=flat&logo=nvidia&logoColor=white)](https://developer.nvidia.com/cuda-zone)
+[![Platform-Windows](https://img.shields.io/badge/Platform-Windows%2011%20%7C%2010-0078D4?style=flat&logo=windows&logoColor=white)](https://www.microsoft.com/)
+[![License-MIT](https://img.shields.io/badge/License-MIT-green.svg?style=flat)](LICENSE)
+
+---
+
+## 1. Executive Summary
+
+Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring subscription costs, vendor lock-in, latency jitter (300ms–1500ms), and enterprise privacy vulnerabilities by exfiltrating user audio over the internet. 
+
+**Whisper Dictation CUDA Daemon** is a production-grade, zero-cost, strictly offline continuous dictation and push-to-talk system designed for Windows. Operating natively on an **NVIDIA RTX 3050 Laptop GPU (4GB VRAM)**, it delivers **sub-50ms inference latency** with a **~305 MB VRAM footprint**, leaving >90% of GPU compute free for other workloads.
+
+---
+
+## 2. Key Capabilities & Engineering Highlights
+
+- **Ultra-Low Latency Inference (<50ms)**: Powered by CTranslate2 FP16 execution on CUDA, delivering greedy decoding in ~44ms on standard speech utterances.
+- **Dual-Mode Ergonomic Home-Row Shortcuts**:
+  - `ALT + A`: **Push-to-Talk (Hold)** for short phrases (left thumb on `ALT`, pinky on `A`).
+  - `ALT + E`: **Hands-Free (Toggle)** for long dictation without continuous holding.
+- **Hardware-Synchronized Anti-Ghosting**: Eliminates keyup race conditions (e.g. thumb releasing Alt 10ms before the finger releases A) via `GetAsyncKeyState` detachment gating and Win32 `VK_BACK` injection.
+- **Smart Punctuation & Vocal Commands**: Automatic sentence capitalization, terminal period insertion, typographic space stripping, and voice-command recognition (`"punto"`, `"virgola"`, `"a capo"`).
+- **Domain-Biased Vocabulary (`vocabulary.json`)**: Solves out-of-vocabulary technical jargon ("GitHub", "README", "Python", "CUDA", "Pull Request", "Docker") via transformer prompt seeding and real-time regex normalization without model re-training.
+- **Chill Studio Chimes**: Asynchronous, soft stereo chimes (`Speech On.wav` and `Speech Off.wav`) via the Windows Core Audio mixer, eliminating harsh motherboard buzzers.
+- **Zero-Console Background Execution**: 100% silent execution via `pythonw.exe` and VBScript with a dynamic Windows System Tray indicator.
+
+---
+
+## 3. System Architecture
+
+```
+                                  +-------------------------------+
+                                  | Windows Keyboard Events (OS)  |
+                                  +---------------+---------------+
+                                                  |
+                                (ALT+A: Hold PTT / ALT+E: Toggle)
+                                                  v
+                                    +----------------------------+
+                                    |  Hotkey Listener (pynput)  |
+                                    +--------------+-------------+
+                                                   |
+                         +-------------------------+-------------------------+
+                         | (Start/Stop events)                               | (Hardware release sync)
+                         v                                                   v
+       +------------------------------------+               +---------------------------------+
+       | AudioStreamRecorder (sounddevice)  |               | Anti-Ghosting Hardware Gate     |
+       | 16kHz mono WASAPI persistent RAM   |               | Polls GetAsyncKeyState physical |
+       +-----------------+------------------+               | release & cleans orphan keys    |
+                         | (float32 PCM)                    +----------------+----------------+
+                         v                                                   |
+               +-------------------+                                         |
+               |  Inference Queue  |                                         |
+               +---------+---------+                                         |
+                         |                                                   |
+                         v                                                   |
+           +-----------------------------+                                   |
+           | InferenceWorker Thread      |                                   |
+           | faster-whisper (CTranslate2)|                                   |
+           | CUDA FP16, beam_size=1      |                                   |
+           | Dynamic vocabulary prompt   |                                   |
+           +-------------+---------------+                                   |
+                         |                                                   |
+                         v                                                   |
+           +-----------------------------+                                   |
+           | Smart Punctuation Engine    |                                   |
+           | Vocal commands & casing     |                                   |
+           | vocabulary.json mapping     |                                   |
+           +-------------+---------------+                                   |
+                         | (Formatted Text)                                  |
+                         v                                                   v
+           +-----------------------------------------------------------------+
+           |                   TextInjector (Clipboard)                      |
+           |      Atomic O(1) WM_PASTE / Ctrl+V + State Restoration          |
+           +-----------------------------------------------------------------+
+```
+
+---
+
+## 4. Hardware Benchmarks (ASUS TUF Dash F15)
+
+Evaluated under real-world conditions on Windows 11 with NVIDIA GeForce RTX 3050 Laptop GPU:
+
+| Metric | Measured Value | Target Constraint | Result |
+|---|---|---|---|
+| **GPU Model** | NVIDIA GeForce RTX 3050 Laptop | 4GB Dedicated VRAM | Validated |
+| **VRAM Consumption** | **305 MiB** | < 1024 MiB | **Passed (30% of budget)** |
+| **Inference Latency (2s audio)** | **44.7 ms** | < 500 ms | **Passed (11x faster)** |
+| **Total End-to-End Latency** | **~95 ms** | < 500 ms | **Passed** |
+| **Host System RAM** | **~230 MB** | < 16 GB | **Passed (1.4% total RAM)** |
+| **Idle CPU Load** | **0.0% – 0.1%** | Negligible | **Passed** |
+| **Network Traffic** | **0 KB** | 100% Offline | **Passed (Zero Cloud)** |
+
+---
+
+## 5. Custom Vocabulary Configuration (`vocabulary.json`)
+
+To add technical terms, jargon, or phonetic mishearings, update [`vocabulary.json`](vocabulary.json). Changes take effect instantly without restarting:
+
+```json
+{
+  "dictionary": {
+    "ridmini": "README",
+    "git hub": "GitHub",
+    "github": "GitHub",
+    "python": "Python",
+    "docker": "Docker",
+    "cuda": "CUDA"
+  },
+  "initial_prompt_keywords": [
+    "GitHub",
+    "README",
+    "Python",
+    "Docker",
+    "CUDA",
+    "Pull Request"
+  ]
+}
+```
+
+---
+
+## 6. Quickstart & Deployment
+
+### Prerequisites
+- Windows 10/11 64-bit
+- NVIDIA GPU with CUDA support (Compute Capability >= 6.0)
+- Python 3.11
+
+### Installation
+```powershell
+# 1. Clone the repository
+git clone https://github.com/FRA-0023/Whisper_Dictation_CUDA.git
+cd Whisper_Dictation_CUDA
+
+# 2. Create isolated virtual environment
+python -m venv .venv
+
+# 3. Install optimized wheel dependencies
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+### Execution
+- **Silent Background Launch**: Double-click `Invisible_run_dictation.vbs`.
+- **Windows Autostart**: Double-click `attiva_avvio_automatico.bat` once to register into `shell:startup`.
+- **Exit**: Right-click the green tray icon near the Windows taskbar clock and select **"Esci"**.
+
+---
+
+## 7. Author
+
+**Francesco Colombini**  
+- **GitHub**: [@FRA-0023](https://github.com/FRA-0023)  
+- **LinkedIn**: [francescocolombini](https://www.linkedin.com/in/francescocolombini/)
