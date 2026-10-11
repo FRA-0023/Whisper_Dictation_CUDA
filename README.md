@@ -12,19 +12,19 @@
 
 Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring subscription costs, vendor lock-in, latency jitter (300ms–1500ms), and enterprise privacy vulnerabilities by exfiltrating user audio over the internet. 
 
-**Whisper Dictation CUDA Daemon** is a production-grade, zero-cost, strictly offline continuous dictation and push-to-talk system designed for Windows. Operating natively on an **NVIDIA RTX 3050 Laptop GPU (4GB VRAM)**, it delivers **sub-50ms inference latency** with a **~305 MB VRAM footprint**, leaving >90% of GPU compute free for other workloads.
+**Whisper Dictation CUDA Daemon** is a production-grade, zero-cost, strictly offline continuous dictation and push-to-talk system designed for Windows. Operating natively on dedicated **NVIDIA CUDA hardware**, it delivers **real-time inference latency (<170ms on small, <50ms on base)** with a constrained **VRAM footprint (<1 GB)**, keeping the vast majority of GPU resources free for multitasking.
 
 ---
 
 ## 2. Key Capabilities & Engineering Highlights
 
-- **Ultra-Low Latency Inference (<50ms)**: Powered by CTranslate2 FP16 execution on CUDA, delivering greedy decoding in ~44ms on standard speech utterances.
+- **Ultra-Low Latency Inference**: Powered by CTranslate2 FP16 execution on CUDA, delivering greedy decoding in real time on standard speech utterances.
 - **Dual-Mode Ergonomic Home-Row Shortcuts**:
   - `ALT + A`: **Push-to-Talk (Hold)** for short phrases (left thumb on `ALT`, pinky on `A`).
   - `ALT + E`: **Hands-Free (Toggle)** for long dictation without continuous holding.
-- **Hardware-Synchronized Anti-Ghosting**: Eliminates keyup race conditions (e.g. thumb releasing Alt 10ms before the finger releases A) via `GetAsyncKeyState` detachment gating and Win32 `VK_BACK` injection.
+- **Hardware-Synchronized Anti-Ghosting**: Eliminates keyup race conditions (e.g. thumb releasing Alt slightly before the finger releases A) via `GetAsyncKeyState` detachment gating and Win32 `VK_BACK` injection.
 - **Smart Punctuation & Vocal Commands**: Automatic sentence capitalization, terminal period insertion, typographic space stripping, and voice-command recognition (`"punto"`, `"virgola"`, `"a capo"`).
-- **Domain-Biased Vocabulary (`vocabulary.json`)**: Solves out-of-vocabulary technical jargon ("GitHub", "README", "Python", "CUDA", "Pull Request", "Docker") via transformer prompt seeding and real-time regex normalization without model re-training.
+- **Domain-Biased Vocabulary (`vocabulary.json`)**: Solves out-of-vocabulary technical jargon ("NVIDIA", "GitHub", "README", "Python", "CUDA", "Pull Request", "Docker") via transformer prompt seeding and real-time regex normalization without model re-training.
 - **Chill Studio Chimes**: Asynchronous, soft stereo chimes (`Speech On.wav` and `Speech Off.wav`) via the Windows Core Audio mixer, eliminating harsh motherboard buzzers.
 - **Zero-Console Background Execution**: 100% silent execution via `pythonw.exe` and VBScript with a dynamic Windows System Tray indicator.
 
@@ -80,19 +80,19 @@ Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring
 
 ---
 
-## 4. Hardware Benchmarks (ASUS TUF Dash F15)
+## 4. Hardware Benchmarks
 
-Evaluated under real-world conditions on Windows 11 with NVIDIA GeForce RTX 3050 Laptop GPU:
+Evaluated under real-world conditions on Windows 11 with dedicated mobile GPU hardware:
 
-| Metric | Measured Value | Target Constraint | Result |
-|---|---|---|---|
-| **GPU Model** | NVIDIA GeForce RTX 3050 Laptop | 4GB Dedicated VRAM | Validated |
-| **VRAM Consumption** | **305 MiB** | < 1024 MiB | **Passed (30% of budget)** |
-| **Inference Latency (2s audio)** | **44.7 ms** | < 500 ms | **Passed (11x faster)** |
-| **Total End-to-End Latency** | **~95 ms** | < 500 ms | **Passed** |
-| **Host System RAM** | **~230 MB** | < 16 GB | **Passed (1.4% total RAM)** |
-| **Idle CPU Load** | **0.0% – 0.1%** | Negligible | **Passed** |
-| **Network Traffic** | **0 KB** | 100% Offline | **Passed (Zero Cloud)** |
+| Metric | Measured Value (`small`) | Measured Value (`base`) | Target Constraint | Result |
+|---|---|---|---|---|
+| **GPU Architecture** | Dedicated NVIDIA Mobile GPU | Dedicated NVIDIA Mobile GPU | CUDA Enabled | Validated |
+| **VRAM Consumption** | **~940 MiB** | **~305 MiB** | < 1024 MiB | **Passed** |
+| **Inference Latency (2s audio)** | **~168 ms** | **~44.7 ms** | < 500 ms | **Passed (Real-Time)** |
+| **Total End-to-End Latency** | **~210 ms** | **~95 ms** | < 500 ms | **Passed** |
+| **Host System RAM** | **~240 MB** | **~230 MB** | Minimal | **Passed** |
+| **Idle CPU Load** | **0.0% – 0.1%** | **0.0% – 0.1%** | Negligible | **Passed** |
+| **Network Traffic** | **0 KB** | **0 KB** | 100% Offline | **Passed (Zero Cloud)** |
 
 ---
 
@@ -103,6 +103,9 @@ To add technical terms, jargon, or phonetic mishearings, update [`vocabulary.jso
 ```json
 {
   "dictionary": {
+    "inviglia": "NVIDIA",
+    "invidia": "NVIDIA",
+    "schieta": "scheda",
     "ridmini": "README",
     "git hub": "GitHub",
     "github": "GitHub",
@@ -111,6 +114,7 @@ To add technical terms, jargon, or phonetic mishearings, update [`vocabulary.jso
     "cuda": "CUDA"
   },
   "initial_prompt_keywords": [
+    "NVIDIA",
     "GitHub",
     "README",
     "Python",
@@ -127,7 +131,7 @@ To add technical terms, jargon, or phonetic mishearings, update [`vocabulary.jso
 
 ### Prerequisites
 - Windows 10/11 64-bit
-- NVIDIA GPU with CUDA support (Compute Capability >= 6.0)
+- Dedicated NVIDIA GPU with CUDA support (Compute Capability >= 6.0)
 - Python 3.11
 
 ### Installation

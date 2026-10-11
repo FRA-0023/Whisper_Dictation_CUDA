@@ -1,5 +1,11 @@
 {
   "dictionary": {
+    "inviglia": "NVIDIA",
+    "invidia": "NVIDIA",
+    "schieta grafica": "scheda grafica",
+    "schieta": "scheda",
+    "giù messaggio": "mio messaggio",
+    "questo giù messaggio": "questo mio messaggio",
     "git hub": "GitHub",
     "github": "GitHub",
     "git": "Git",
@@ -36,6 +42,8 @@
     "sql": "SQL"
   },
   "initial_prompt_keywords": [
+    "NVIDIA",
+    "scheda grafica",
     "GitHub",
     "Git",
     "README",

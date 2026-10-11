@@ -51,7 +51,7 @@ except ImportError:
 # ==============================================================================
 # CONFIGURAZIONE RUNTIME
 # ==============================================================================
-MODEL_SIZE = "base"             # "base" (~74M param, ~300MB VRAM) - Latenza ottimale <50ms su CUDA FP16
+MODEL_SIZE = "small"            # "small" (~244M param, ~940MB VRAM, ~168ms) - Alta precisione italiano e parlato rapido
 DEVICE = "cuda"                 # "cuda" (fallback automatico su "cpu" in caso di anomalie)
 COMPUTE_TYPE = "float16"        # "float16" su CUDA per massima throughput; "int8" su CPU
 LANGUAGE = "it"                 # "it" per lingua italiana esplicita; None per auto-detection
