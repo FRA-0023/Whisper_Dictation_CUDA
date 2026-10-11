@@ -96,34 +96,34 @@ Evaluated under real-world conditions on Windows 11 with dedicated mobile GPU ha
 
 ---
 
-## 5. Custom Vocabulary Configuration (`vocabulary.json`)
+## 5. Custom Vocabulary & Audio Configuration
 
-To add technical terms, jargon, or phonetic mishearings, update [`vocabulary.json`](vocabulary.json). Changes take effect instantly without restarting:
+### Private Vocabulary (`vocabulary.json`)
+Personal domain terms, acronimi, and phonetic corrections are kept **strictly private** and excluded from Git tracking via `.gitignore`. 
+On first run or fresh clone, the system automatically bootstraps `vocabulary.json` from [`vocabulary.example.json`](vocabulary.example.json). Any local modifications take effect dynamically in real time without restarting:
 
 ```json
 {
   "dictionary": {
     "inviglia": "NVIDIA",
-    "invidia": "NVIDIA",
-    "schieta": "scheda",
     "ridmini": "README",
     "git hub": "GitHub",
-    "github": "GitHub",
-    "python": "Python",
-    "docker": "Docker",
-    "cuda": "CUDA"
+    "gitignore": ".gitignore",
+    "ai noise": "AI Noise"
   },
   "initial_prompt_keywords": [
-    "NVIDIA",
+    "Data Strategist",
+    "Econometria",
+    "Time Series",
     "GitHub",
-    "README",
-    "Python",
-    "Docker",
-    "CUDA",
-    "Pull Request"
+    ".gitignore",
+    "AI Noise Cancellation"
   ]
 }
 ```
+
+### Dedicated AI Noise Cancellation Input
+The daemon includes dynamic hardware audio device discovery. Setting `MIC_DEVICE_PATTERN = "AI Noise-cancelling"` in `whisper_dictation.py` automatically binds to advanced virtual filters (such as ASUS AI Noise-cancelling Utility, NVIDIA Broadcast, or Realtek AI) with automatic fallback to the Windows default microphone.
 
 ---
 

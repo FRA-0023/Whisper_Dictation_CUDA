@@ -78,6 +78,59 @@ SAMPLE_RATE = 16000             # Standard nativo per modelli Whisper (16kHz mon
 MIN_AUDIO_DURATION_SEC = 0.35   # Filtro passa-alto temporale: sopprime falsi positivi/micro-click
 
 # ==============================================================================
+# CONFIGURAZIONE AUDIO INPUT & MICROFONO (AI Noise-cancelling)
+# ==============================================================================
+# Filtro di ricerca per la periferica microfonica:
+# - None: utilizza il microfono predefinito di Windows
+# - str: ricerca testuale (es. "AI Noise-cancelling") agganciando la prima interfaccia
+#        compatibile a 16kHz (es. ASUS AI Noise-cancelling, NVIDIA Broadcast, Realtek)
+# - int: indice hardware specifico da sounddevice
+MIC_DEVICE_PATTERN = "AI Noise-cancelling"
+
+def resolve_audio_device(pattern_or_id: Optional[str | int] = MIC_DEVICE_PATTERN, target_sample_rate: int = SAMPLE_RATE) -> tuple[Optional[int], str]:
+    """
+    # ARCHITETTURA: Risoluzione dinamica della periferica microfonica.
+    # Consente di agganciare periferiche virtuali avanzate con cancellazione rumore
+    # (es. ASUS AI Noise-cancelling, NVIDIA Broadcast, Realtek AI) selezionando
+    # l'interfaccia host compatibile con il sample rate nativo di Whisper (16kHz mono).
+    """
+    if pattern_or_id is None:
+        try:
+            default_idx = sd.default.device[0]
+            name = sd.query_devices(default_idx)["name"]
+            return default_idx, f"Default ({name})"
+        except Exception:
+            return None, "Default di sistema"
+
+    if isinstance(pattern_or_id, int):
+        try:
+            name = sd.query_devices(pattern_or_id)["name"]
+            return pattern_or_id, name
+        except Exception:
+            return None, "Default (indice non valido)"
+
+    devices = sd.query_devices()
+    matches = []
+    for idx, d in enumerate(devices):
+        if d["max_input_channels"] > 0 and pattern_or_id.lower() in d["name"].lower():
+            try:
+                sd.check_input_settings(device=idx, samplerate=target_sample_rate, channels=1)
+                matches.append((idx, d["name"]))
+            except Exception:
+                pass
+
+    if matches:
+        selected_idx, selected_name = matches[0]
+        return selected_idx, selected_name
+
+    try:
+        default_idx = sd.default.device[0]
+        name = sd.query_devices(default_idx)["name"]
+        return default_idx, f"Default Fallback ({name})"
+    except Exception:
+        return None, "Default di sistema"
+
+# ==============================================================================
 # COMBINAZIONI TASTI DEFINITIVE: ALT + A (Breve) e ALT + E (Lungo)
 # ==============================================================================
 SHORT_LABEL = "ALT + A"
@@ -118,22 +171,30 @@ def _play_soft_sound(action: str) -> None:
 # GESTIONE VOCABOLARIO ESTERNO & DOMAIN BIASING (vocabulary.json)
 # ==============================================================================
 VOCAB_PATH = Path(__file__).parent / "vocabulary.json"
+VOCAB_EXAMPLE_PATH = Path(__file__).parent / "vocabulary.example.json"
 
 def load_vocabulary() -> tuple[dict[str, str], list[str]]:
     """
     # ARCHITETTURA: Carica dinamicamente il vocabolario personalizzato da vocabulary.json.
-    # Consente all'utente di aggiungere acronimi tecnici, nomi di librerie e correzioni
-    # fonetiche personalizzate (es. 'ridmini' -> 'README', 'git hub' -> 'GitHub')
-    # senza dover riaddestrare o modificare il codice sorgente.
+    # Se il file locale privato vocabulary.json non esiste (es. clone pulito da GitHub),
+    # effettua il bootstrap automatico copiando vocabulary.example.json.
     """
-    if not VOCAB_PATH.exists():
+    import shutil
+    if not VOCAB_PATH.exists() and VOCAB_EXAMPLE_PATH.exists():
+        try:
+            shutil.copyfile(VOCAB_EXAMPLE_PATH, VOCAB_PATH)
+        except Exception:
+            pass
+
+    target = VOCAB_PATH if VOCAB_PATH.exists() else VOCAB_EXAMPLE_PATH
+    if not target.exists():
         return {}, []
     try:
-        with open(VOCAB_PATH, "r", encoding="utf-8") as f:
+        with open(target, "r", encoding="utf-8") as f:
             data = json.load(f)
             return data.get("dictionary", {}), data.get("initial_prompt_keywords", [])
     except Exception as e:
-        print(f"[!] Errore nel caricamento di vocabulary.json: {e}")
+        print(f"[!] Errore nel caricamento del vocabolario: {e}")
         return {}, []
 
 # ==============================================================================
@@ -210,10 +271,11 @@ class TrayIndicator:
     COLOR_RECORDING = "#ef4444"   # Rosso vivido: Registrazione attiva
     COLOR_TRANSCRIBING = "#f59e0b"# Giallo ambra: Calcolo GPU in corso
 
-    def __init__(self, short_label: str, long_label: str, on_exit_callback):
+    def __init__(self, short_label: str, long_label: str, on_exit_callback, mic_name: str = ""):
         self.short_label = short_label
         self.long_label = long_label
         self.on_exit_callback = on_exit_callback
+        self.mic_name = mic_name
         self.icon: Optional["pystray.Icon"] = None
         self._enabled = HAS_TRAY and SHOW_TRAY_ICON
 
@@ -228,14 +290,19 @@ class TrayIndicator:
 
     def _init_icon(self) -> None:
         initial_img = self._create_image(self.COLOR_IDLE)
-        menu = pystray.Menu(
+        menu_items = [
             pystray.MenuItem("Whisper Dictation: In ascolto", None, enabled=False),
             pystray.MenuItem(f"Rapido (Hold): [{self.short_label}]", None, enabled=False),
             pystray.MenuItem(f"No-Press (Toggle): [{self.long_label}]", None, enabled=False),
             pystray.MenuItem(f"Hardware: {MODEL_SIZE} ({DEVICE} {COMPUTE_TYPE})", None, enabled=False),
+        ]
+        if self.mic_name:
+            menu_items.append(pystray.MenuItem(f"Mic: {self.mic_name}", None, enabled=False))
+        menu_items.extend([
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Esci", self._on_menu_exit)
-        )
+        ])
+        menu = pystray.Menu(*menu_items)
         self.icon = pystray.Icon(
             "whisper_dictation",
             initial_img,
@@ -278,13 +345,16 @@ class TrayIndicator:
 # AUDIO WORKER (Cattura a streaming zero-allocazioni)
 # ==============================================================================
 class AudioStreamRecorder:
-    def __init__(self, sample_rate: int = SAMPLE_RATE):
+    def __init__(self, sample_rate: int = SAMPLE_RATE, device_pattern: Optional[str | int] = MIC_DEVICE_PATTERN):
         self.sample_rate = sample_rate
         self.is_recording = False
         self.frames: list[np.ndarray] = []
         self._lock = threading.Lock()
         
+        self.device_index, self.device_name = resolve_audio_device(device_pattern, self.sample_rate)
+
         self.stream = sd.InputStream(
+            device=self.device_index,
             samplerate=self.sample_rate,
             channels=1,
             dtype="float32",
@@ -500,12 +570,11 @@ class WhisperDictationDaemon:
         self.stop_event = threading.Event()
         self.audio_queue = queue.Queue()
         self.injector = TextInjector()
-        self.tray = TrayIndicator(SHORT_LABEL, LONG_LABEL, on_exit_callback=self.stop)
+        self.recorder = AudioStreamRecorder()
+        self.tray = TrayIndicator(SHORT_LABEL, LONG_LABEL, on_exit_callback=self.stop, mic_name=self.recorder.device_name)
         
         self.worker = InferenceWorker(self.audio_queue, self.injector, self.tray)
         self.worker.start()
-        
-        self.recorder = AudioStreamRecorder()
         self.active_mode: Optional[str] = None  # None, "HOLD" (breve), "TOGGLE" (lungo)
         self.pressed_keys: set = set()
         self.toggle_latched = False
@@ -617,6 +686,7 @@ class WhisperDictationDaemon:
         print(f" 2. Avvio LUNGO (No-press / Toggle)     : [{LONG_LABEL}] (premi on/off)")
         print(f" Vocabolario personalizzato: {VOCAB_PATH.name} ({len(self.worker.vocab_mapping)} termini)")
         print(f" Punteggiatura: Intelligente + Vocale ('punto', 'virgola', 'a capo')")
+        print(f" Microfono: [{self.recorder.device_index}] {self.recorder.device_name}")
         print(f" Modello: [{MODEL_SIZE}] ({DEVICE} {COMPUTE_TYPE}) | Audio: [{SOUND_THEME}]")
         print(" Icona visuale attiva nell'area di notifica (System Tray).")
         print(" Premi Ctrl+C nella console o clicca destro sull'icona per uscire.")
