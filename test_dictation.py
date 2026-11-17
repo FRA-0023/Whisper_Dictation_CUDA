@@ -28,15 +28,23 @@ if hasattr(sys.stdout, "reconfigure"):
 
 from faster_whisper import WhisperModel
 import sounddevice as sd
-from whisper_dictation import AudioStreamRecorder, TextInjector
+from whisper_dictation import (
+    AudioStreamRecorder,
+    TextInjector,
+    _strip_hallucinations,
+    format_punctuation_and_vocabulary,
+    load_vocabulary,
+)
 
 def test_full_pipeline():
-    print("=== TEST 1: Verifica Dispositivo Audio e Stream ===")
+    print("=== TEST 1: Verifica Dispositivo Audio e Stream On-Demand ===")
     recorder = AudioStreamRecorder()
-    assert recorder.stream.active, "Lo stream audio non e' attivo"
+    assert recorder.stream is None, "Lo stream deve restare chiuso in idle"
     recorder.start()
+    assert recorder.stream is not None and recorder.stream.active, "Lo stream audio non e' attivo"
     time.sleep(0.5)
     audio = recorder.stop()
+    assert recorder.stream is None, "Lo stream non e' stato rilasciato allo stop"
     recorder.close()
     assert audio is not None, "Il buffer audio non ha catturato campioni"
     assert len(audio) > 0, "Array audio vuoto"
@@ -84,6 +92,39 @@ def test_full_pipeline():
     restored = pyperclip.paste()
     assert restored == original_val, "Ripristino clipboard fallito"
     print("[OK] Clipboard backup & restore confermato.")
+
+    print("\n=== TEST 4: Verifica Punteggiatura Intelligente & Disambiguazione ===")
+    vocab, _ = load_vocabulary()
+    test_suite = [
+        ("a questo punto valutiamo i dati punto", "A questo punto valutiamo i dati."),
+        ("il punto di vista strategico punto", "Il punto di vista strategico."),
+        ("fare il punto della situazione punto e a capo nuova analisi", "Fare il punto della situazione.\nNuova analisi."),
+        ("calcolo in virgola mobile versione 1.2 e valore 3,14 punto", "Calcolo in virgola mobile versione 1.2 e valore 3,14."),
+        ("ho preso mele virgola pere e arance punto", "Ho preso mele, pere e arance."),
+        ("def calcola_totale():", "Def calcola_totale():"),
+        ("query breve", "Query breve"),
+        ("apri whisper_dictation.py e .gitignore con data.table", "Apri whisper_dictation.py e .gitignore con data.table."),
+        ("vedi https://github.com/user/repo per dettagli", "Vedi https://github.com/user/repo per dettagli."),
+    ]
+    for inp, expected in test_suite:
+        actual = format_punctuation_and_vocabulary(inp, vocab)
+        assert actual == expected, f"Discrepanza punteggiatura:\n  Input:    {inp}\n  Expected: {expected}\n  Actual:   {actual}"
+    print(f"[OK] Tutti i {len(test_suite)} scenari di punteggiatura e disambiguazione superati.")
+
+    test_suite_en = [
+        ("this is a test period please add a new line here", "This is a test. Please add a\nHere."),
+        ("could you check the dataset question mark", "Could you check the dataset?"),
+        ("items are apple comma orange comma and banana period", "Items are apple, orange, and banana."),
+    ]
+    for inp, expected in test_suite_en:
+        actual = format_punctuation_and_vocabulary(inp, vocab, language="en")
+        assert actual == expected, f"Discrepanza EN:\n  Input:    {inp}\n  Expected: {expected}\n  Actual:   {actual}"
+    print(f"[OK] Tutti i {len(test_suite_en)} scenari di punteggiatura inglese superati.")
+
+    assert _strip_hallucinations("Sottotitoli creati dalla comunità Amara.org") == ""
+    assert _strip_hallucinations("Testo valido. Sottotitoli a cura di XYZ.") == "Testo valido."
+    assert _strip_hallucinations("Subtitles by the Amara.org community") == ""
+    print("[OK] Filtro anti-allucinazioni sottotitoli verificato.")
 
     print("\n=======================================================")
     print("TUTTI I TEST DI VALIDAZIONE AUTOMATICA SONO SUPERATI!")

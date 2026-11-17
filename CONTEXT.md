@@ -17,7 +17,7 @@ Commercial cloud-based dictation services (e.g., Wispr Flow) introduce recurring
                                       | Windows Keyboard Events (OS)  |
                                       +---------------+---------------+
                                                       |
-                                    (ALT+A: Hold PTT / ALT+E: Toggle)
+                                    (ALT+A: Hold PTT / ALT+Q: Toggle / ALT+L: Lang IT-EN)
                                                       v
                                         +----------------------------+
                                         |  Hotkey Listener (pynput)  |
@@ -94,3 +94,14 @@ Commercial cloud-based dictation services (e.g., Wispr Flow) introduce recurring
 | **System RAM Usage** | ~240 MB | ~230 MB | Minimal | Pass |
 | **CPU Usage (Idle)** | 0.0% – 0.1% | 0.0% – 0.1% | Minimal | Pass |
 | **Network Traffic** | 0 KB | 0 KB | 100% Offline | Pass |
+---
+
+## 5. Stato attuale & Log delle sessioni
+
+- **Stato attuale (2026-11-17)**: Demone attivo in produzione locale (small, cuda float16, 721 MiB VRAM). Scorciatoie operative: ALT + A (Push-to-Talk), ALT + Q (Hands-Free Toggle con pre-trascrizione incrementale su pause), ALT + L (Toggle lingua IT/EN con indicatore Tray Verde/Blu). Prossimo passo: monitorare eventuali nuovi termini tecnici da aggiungere a ocabulary.json. Blocchi aperti: nessuno.
+
+### 2026-11-17
+- Migrazione scorciatoia Hands-Free da ALT + E ad ALT + Q (risolve collisione AltGr + E su simbolo € e ALT + D su barra URL browser) con isolamento AltGr in _normalize_key e anti-ghosting VK_Q.
+- Aggiunto toggle bilingue istantaneo ALT + L (IT Verde smeraldo / EN Blu cobalto in System Tray) con prompt e comandi vocali di punteggiatura dedicati.
+- Risolti colli di bottiglia runtime: hook tastiera non bloccante (ThreadPoolExecutor + pruning modificatori stantii), stream audio on-demand lock-free (SimpleQueue), warm-up con ad_filter=True, iniezione SendInput Unicode fino a 300 caratteri, protezione URL/email/dotfile e logging su whisper_dictation.log.
+- Potenziamento zero-trade-off su small: without_timestamps=True, packing bilanciato hotwords entro 145 token BPE, pre-trascrizione incrementale su pause (ALT + Q), guardia max_new_tokens, filtro anti-allucinazioni sottotitoli e normalizzazione strided (	est_dictation.py superato).

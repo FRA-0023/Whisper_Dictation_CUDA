@@ -19,9 +19,10 @@ Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring
 ## 2. Key Capabilities & Engineering Highlights
 
 - **Ultra-Low Latency Inference**: Powered by CTranslate2 FP16 execution on CUDA, delivering greedy decoding in real time on standard speech utterances.
-- **Dual-Mode Ergonomic Home-Row Shortcuts**:
+- **Tri-Mode Ergonomic Home-Row Shortcuts**:
   - `ALT + A`: **Push-to-Talk (Hold)** for short phrases (left thumb on `ALT`, pinky on `A`).
-  - `ALT + E`: **Hands-Free (Toggle)** for long dictation without continuous holding.
+  - `ALT + Q`: **Hands-Free (Toggle)** for long dictation without continuous holding.
+  - `ALT + L`: **Language Switcher (Toggle IT ⇄ EN)** with visual color state in the System Tray (Emerald Green = Italian, Cobalt Blue = English).
 - **Hardware-Synchronized Anti-Ghosting**: Eliminates keyup race conditions (e.g. thumb releasing Alt slightly before the finger releases A) via `GetAsyncKeyState` detachment gating and Win32 `VK_BACK` injection.
 - **Smart Punctuation & Vocal Commands**: Automatic sentence capitalization, terminal period insertion, typographic space stripping, and voice-command recognition (`"punto"`, `"virgola"`, `"a capo"`).
 - **Domain-Biased Vocabulary (`vocabulary.json`)**: Solves out-of-vocabulary technical jargon ("NVIDIA", "GitHub", "README", "Python", "CUDA", "Pull Request", "Docker") via transformer prompt seeding and real-time regex normalization without model re-training.
@@ -37,7 +38,7 @@ Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring
                                   | Windows Keyboard Events (OS)  |
                                   +---------------+---------------+
                                                   |
-                                (ALT+A: Hold PTT / ALT+E: Toggle)
+                                (ALT+A: Hold PTT / ALT+Q: Toggle)
                                                   v
                                     +----------------------------+
                                     |  Hotkey Listener (pynput)  |
