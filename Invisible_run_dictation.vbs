@@ -2,7 +2,7 @@ Set WshShell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 scriptDir = fso.GetParentFolderName(WScript.ScriptFullName)
 
-' Esecuzione 100% invisibile tramite pythonw.exe (zero finestre, zero console, zero flash a video)
+' Silent background execution via pythonw.exe (no console window)
 pythonExe = scriptDir & "\.venv\Scripts\pythonw.exe"
 If Not fso.FileExists(pythonExe) Then
     pythonExe = scriptDir & "\.venv\Scripts\python.exe"

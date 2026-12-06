@@ -14,10 +14,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Optional
 
-# ARCHITETTURA: Risoluzione dinamica dei binari runtime CUDA (cuBLAS, cuDNN) distribuiti
-# tramite wheels pip isolate all'interno del virtual environment.
-# Consente l'esecuzione di CTranslate2 su GPU NVIDIA (WDDM/Windows) senza richiedere
-# l'installazione globale del CUDA Toolkit o privilegi di amministratore.
+# Resolve CUDA runtime binaries (cuBLAS, cuDNN) from isolated pip wheels inside the venv,
+# allowing CTranslate2 GPU execution on Windows without a global CUDA Toolkit install.
 def _register_cuda_dlls() -> None:
     site_packages = Path(sys.prefix) / "Lib" / "site-packages"
     for bin_dir in site_packages.glob("nvidia/*/bin"):
@@ -30,7 +28,7 @@ def _register_cuda_dlls() -> None:
 
 _register_cuda_dlls()
 
-# PERFORMANCE: Garanzia encoding standard UTF-8 su console Windows cp1252/cp437
+# Enforce UTF-8 encoding on Windows consoles
 if hasattr(sys.stdout, "reconfigure"):
     try:
         sys.stdout.reconfigure(encoding="utf-8")
@@ -51,7 +49,7 @@ if not _logger.handlers:
 
 
 def _log(msg: str, level: int = logging.INFO) -> None:
-    """Registra su file anche quando il demone gira senza console sotto pythonw.exe."""
+    """Write logs to disk even when running headlessly under pythonw.exe."""
     _logger.log(level, msg)
     if sys.stdout is not None:
         try:
@@ -65,7 +63,7 @@ import pyperclip
 from pynput import keyboard
 from faster_whisper import BatchedInferencePipeline, WhisperModel
 
-# Gestore opzionale Tray Icon visiva Windows
+# Optional Windows System Tray indicator
 try:
     import pystray
     from PIL import Image, ImageDraw
@@ -73,9 +71,7 @@ try:
 except ImportError:
     HAS_TRAY = False
 
-# ARCHITETTURA: Single-instance lock via Win32 Named Mutex (kernel32).
-# Previene l'esecuzione accidentale di istanze multiple concorrenti che causerebbero
-# conflitti sul microfono, race condition sui global key listener e sovrascritture di clipboard.
+# Single-instance lock via Win32 Named Mutex to prevent concurrent microphone or clipboard conflicts.
 MUTEX_NAME = "Local\\WhisperDictationDaemon_SingleInstanceMutex"
 
 def _acquire_single_instance_mutex():
@@ -92,42 +88,28 @@ def _acquire_single_instance_mutex():
         return None
     return mutex
 
-# ==============================================================================
-# CONFIGURAZIONE RUNTIME
-# ==============================================================================
-MODEL_SIZE = "small"            # "small" (~244M param, ~940MB VRAM, ~168ms) - Alta precisione italiano e parlato rapido
-DEVICE = "cuda"                 # "cuda" (fallback automatico su "cpu" in caso di anomalie)
-COMPUTE_TYPE = "float16"        # "float16" su CUDA per massima throughput; "int8" su CPU
-LANGUAGE = "it"                 # "it" per lingua italiana esplicita; None per auto-detection
-SAMPLE_RATE = 16000             # Standard nativo per modelli Whisper (16kHz mono)
-MIN_AUDIO_DURATION_SEC = 0.35   # Filtro passa-alto temporale: sopprime falsi positivi/micro-click
-BATCHED_AUDIO_THRESHOLD_SEC = 28.0  # Sopra ~28s i chunk VAD vengono eseguiti in batch su GPU
-BATCH_SIZE = 4                  # Batch ridotto per accelerare dettature lunghe senza picchi VRAM
+# Runtime configuration
+MODEL_SIZE = "small"            # "small" (~244M param, ~940MB VRAM, ~168ms) - High accuracy for multilingual speech
+DEVICE = "cuda"                 # "cuda" with automatic fallback to "cpu" on initialization failure
+COMPUTE_TYPE = "float16"        # "float16" on CUDA for throughput; "int8" on CPU
+LANGUAGE = "it"                 # Default startup language ("it", "en", or None for auto-detection)
+SAMPLE_RATE = 16000             # Whisper native sample rate (16kHz mono)
+MIN_AUDIO_DURATION_SEC = 0.35   # Temporal gate suppressing accidental micro-clicks
+BATCHED_AUDIO_THRESHOLD_SEC = 28.0  # Threshold above which VAD chunks run batched on GPU
+BATCH_SIZE = 4                  # Small batch size to accelerate long dictations without VRAM spikes
 
-# ==============================================================================
-# CONFIGURAZIONE AUDIO INPUT & MICROFONO (AI Noise-cancelling)
-# ==============================================================================
-# Filtro di ricerca per la periferica microfonica:
-# - None: utilizza il microfono predefinito di Windows
-# - str: ricerca testuale (es. "AI Noise-cancelling") agganciando la prima interfaccia
-#        compatibile a 16kHz (es. ASUS AI Noise-cancelling, NVIDIA Broadcast, Realtek)
-# - int: indice hardware specifico da sounddevice
+# Audio input & microphone configuration (None = default, str = substring match, int = device index)
 MIC_DEVICE_PATTERN = "AI Noise-cancelling"
 
 def resolve_audio_device(pattern_or_id: Optional[str | int] = MIC_DEVICE_PATTERN, target_sample_rate: int = SAMPLE_RATE) -> tuple[Optional[int], str]:
-    """
-    # ARCHITETTURA: Risoluzione dinamica della periferica microfonica.
-    # Consente di agganciare periferiche virtuali avanzate con cancellazione rumore
-    # (es. ASUS AI Noise-cancelling, NVIDIA Broadcast, Realtek AI) selezionando
-    # l'interfaccia host compatibile con il sample rate nativo di Whisper (16kHz mono).
-    """
+    """Resolve virtual or hardware microphone interfaces compatible with Whisper's 16kHz mono input."""
     if pattern_or_id is None:
         try:
             default_idx = sd.default.device[0]
             name = sd.query_devices(default_idx)["name"]
             return default_idx, f"Default ({name})"
         except Exception:
-            return None, "Default di sistema"
+            return None, "System Default"
 
     if isinstance(pattern_or_id, int):
         try:
@@ -488,23 +470,23 @@ class TrayIndicator:
     def _init_icon(self) -> None:
         initial_img = self._create_image(self._get_idle_color())
         menu_items = [
-            pystray.MenuItem(f"Whisper Dictation: In ascolto [{self.language.upper()}]", None, enabled=False),
-            pystray.MenuItem(f"Rapido (Hold): [{self.short_label}]", None, enabled=False),
-            pystray.MenuItem(f"No-Press (Toggle): [{self.long_label}]", None, enabled=False),
-            pystray.MenuItem(f"Cambio Lingua IT/EN: [{self.lang_label}]", None, enabled=False),
+            pystray.MenuItem(f"Whisper Dictation: Listening [{self.language.upper()}]", None, enabled=False),
+            pystray.MenuItem(f"Hold (PTT): [{self.short_label}]", None, enabled=False),
+            pystray.MenuItem(f"Toggle (Hands-Free): [{self.long_label}]", None, enabled=False),
+            pystray.MenuItem(f"Switch Language IT/EN: [{self.lang_label}]", None, enabled=False),
             pystray.MenuItem(f"Hardware: {MODEL_SIZE} ({DEVICE} {COMPUTE_TYPE})", None, enabled=False),
         ]
         if self.mic_name:
             menu_items.append(pystray.MenuItem(f"Mic: {self.mic_name}", None, enabled=False))
         menu_items.extend([
             pystray.Menu.SEPARATOR,
-            pystray.MenuItem("Esci", self._on_menu_exit)
+            pystray.MenuItem("Exit", self._on_menu_exit)
         ])
         menu = pystray.Menu(*menu_items)
         self.icon = pystray.Icon(
             "whisper_dictation",
             initial_img,
-            f"Whisper Dictation [{self.language.upper()}]: In ascolto [{self.short_label}] / [{self.long_label}]",
+            f"Whisper Dictation [{self.language.upper()}]: Listening [{self.short_label}] / [{self.long_label}]",
             menu
         )
 
@@ -529,13 +511,13 @@ class TrayIndicator:
             lang_tag = self.language.upper()
             if state == "recording":
                 self.icon.icon = self._create_image(self.COLOR_RECORDING)
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: REGISTRAZIONE ({detail})..."
+                self.icon.title = f"Whisper Dictation [{lang_tag}]: RECORDING ({detail})..."
             elif state == "transcribing":
                 self.icon.icon = self._create_image(self.COLOR_TRANSCRIBING)
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: Trascrizione su GPU..."
+                self.icon.title = f"Whisper Dictation [{lang_tag}]: Transcribing on GPU..."
             else:
                 self.icon.icon = self._create_image(self._get_idle_color())
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: In ascolto [{self.short_label}] / [{self.long_label}]"
+                self.icon.title = f"Whisper Dictation [{lang_tag}]: Listening [{self.short_label}] / [{self.long_label}]"
         except Exception:
             pass
 
@@ -859,20 +841,20 @@ class InferenceWorker(threading.Thread):
         compute_type = COMPUTE_TYPE
 
         try:
-            _log(f"[*] Inizializzazione CTranslate2 ({MODEL_SIZE} su {device} - {compute_type})...")
+            _log(f"[*] Initializing CTranslate2 ({MODEL_SIZE} on {device} - {compute_type})...")
             self.model = WhisperModel(MODEL_SIZE, device=device, compute_type=compute_type)
             self.batched_model = BatchedInferencePipeline(self.model)
             dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
-            # Includere vad_filter nel warm-up pre-carica Silero VAD ONNX prima della prima dettatura
+            # Include vad_filter in warm-up so Silero VAD ONNX loads before the first dictation
             list(self.model.transcribe(dummy, beam_size=1, vad_filter=True, without_timestamps=True)[0])
-            _log("[OK] Modello e Silero VAD pronti per dettatura a latenza minima.")
+            _log("[OK] Model and Silero VAD ready for low-latency dictation.")
         except Exception as exc:
-            _log(f"[!] Errore CUDA ({exc}). Attivazione fallback su CPU INT8...", logging.WARNING)
+            _log(f"[!] CUDA error ({exc}). Falling back to CPU INT8...", logging.WARNING)
             self.model = WhisperModel(MODEL_SIZE, device="cpu", compute_type="int8")
             self.batched_model = BatchedInferencePipeline(self.model)
             dummy = np.zeros(SAMPLE_RATE, dtype=np.float32)
             list(self.model.transcribe(dummy, beam_size=1, vad_filter=True, without_timestamps=True)[0])
-            _log("[OK] Modello CPU pronto.")
+            _log("[OK] CPU model ready.")
 
     def _transcribe_chunk(self, audio_data: np.ndarray, active_lang: str, context_tail: str = "") -> str:
         duration_sec = len(audio_data) / SAMPLE_RATE
@@ -1031,7 +1013,7 @@ class WhisperDictationDaemon:
         self.current_language = "en" if self.current_language == "it" else "it"
         _play_soft_sound("start" if self.current_language == "it" else "stop")
         self.tray.set_language(self.current_language)
-        _log(f"[*] Lingua attiva commutata su: [{self.current_language.upper()}] ({'Italiano' if self.current_language == 'it' else 'English'})")
+        _log(f"[*] Active language switched to: [{self.current_language.upper()}] ({'Italian' if self.current_language == 'it' else 'English'})")
 
     def _prune_stale_modifiers(self, just_pressed: str) -> None:
         # Scarta modificatori rimasti nel set dopo Alt+Tab o perdita di focus finestra
@@ -1049,7 +1031,7 @@ class WhisperDictationDaemon:
             self.tray.set_state("recording", tray_label)
             _log(log_msg)
         except Exception as exc:
-            _log(f"[!] Errore avvio microfono: {exc}", logging.ERROR)
+            _log(f"[!] Microphone start error: {exc}", logging.ERROR)
             self.active_mode = None
             self._active_toggle_sid = None
             self._exec_toggle_sid = None
@@ -1139,7 +1121,7 @@ class WhisperDictationDaemon:
                     self._audio_exec.submit(
                         self._end_recording,
                         False,
-                        f"[* LUNGO OFF (ALT+Q) [{self.current_language.upper()}]: Trascrizione in corso...]",
+                        f"[* TOGGLE OFF (ALT+Q) [{self.current_language.upper()}]: Transcribing...]",
                         sid,
                     )
                 elif self.active_mode is None:
@@ -1149,8 +1131,8 @@ class WhisperDictationDaemon:
                     self._active_toggle_sid = sid
                     self._audio_exec.submit(
                         self._begin_recording,
-                        f"Lungo ALT+Q [{self.current_language.upper()}]",
-                        f"[* LUNGO ON (ALT+Q) [{self.current_language.upper()}]: Registrazione avviata...]",
+                        f"Toggle ALT+Q [{self.current_language.upper()}]",
+                        f"[* TOGGLE ON (ALT+Q) [{self.current_language.upper()}]: Recording started...]",
                         sid,
                     )
             return
@@ -1161,8 +1143,8 @@ class WhisperDictationDaemon:
                 self.alt_released_before_key = False
                 self._audio_exec.submit(
                     self._begin_recording,
-                    f"Breve ALT+A [{self.current_language.upper()}]",
-                    f"[* BREVE ON (ALT+A) [{self.current_language.upper()}]: Registrazione in corso (tieni premuto)...]",
+                    f"Hold ALT+A [{self.current_language.upper()}]",
+                    f"[* HOLD ON (ALT+A) [{self.current_language.upper()}]: Recording (hold key)...]",
                     None,
                 )
 
@@ -1187,12 +1169,12 @@ class WhisperDictationDaemon:
             self._audio_exec.submit(
                 self._end_recording,
                 erase_ghost,
-                f"[* BREVE RILASCIO (ALT+A) [{self.current_language.upper()}]: Trascrizione in corso...]",
+                f"[* HOLD RELEASE (ALT+A) [{self.current_language.upper()}]: Transcribing...]",
                 None,
             )
 
     def stop(self):
-        _log("\n[!] Ricevuto comando di arresto...")
+        _log("\n[!] Shutdown signal received...")
         self.stop_event.set()
         if self._listener:
             self._listener.stop()
@@ -1200,18 +1182,18 @@ class WhisperDictationDaemon:
 
     def run(self):
         _log("=" * 70)
-        _log(" WHISPER DICTATION DAEMON (ALT+A & ALT+Q & ALT+L | Bilingue IT/EN)")
-        _log(f" 1. Avvio Rapido BREVE (Tieni premuto) : [{SHORT_LABEL}]")
-        _log(f" 2. Avvio LUNGO (No-press / Toggle)     : [{LONG_LABEL}] (premi on/off)")
-        _log(f" 3. Cambio Lingua (Toggle IT ⇄ EN)     : [{LANG_TOGGLE_LABEL}] (Verde=IT, Blu=EN)")
-        _log(f" Lingua attiva all'avvio: [{self.current_language.upper()}]")
-        _log(f" Vocabolario personalizzato: {VOCAB_PATH.name} ({len(self.worker.vocab_mapping)} termini)")
-        _log(" Punteggiatura: Intelligente + Vocale IT/EN")
-        _log(f" Microfono: [{self.recorder.device_index}] {self.recorder.device_name}")
-        _log(f" Modello: [{MODEL_SIZE}] ({DEVICE} {COMPUTE_TYPE}) | Audio: [{SOUND_THEME}]")
-        _log(f" Log diagnostico: {LOG_PATH.name}")
-        _log(" Icona visuale attiva nell'area di notifica (System Tray).")
-        _log(" Premi Ctrl+C nella console o clicca destro sull'icona per uscire.")
+        _log(" WHISPER DICTATION DAEMON (ALT+A & ALT+Q & ALT+L | Bilingual IT/EN)")
+        _log(f" 1. Quick Hold (Push-to-Talk)        : [{SHORT_LABEL}]")
+        _log(f" 2. Hands-Free (Toggle On/Off)       : [{LONG_LABEL}]")
+        _log(f" 3. Language Switch (Toggle IT <-> EN): [{LANG_TOGGLE_LABEL}] (Green=IT, Blue=EN)")
+        _log(f" Startup language: [{self.current_language.upper()}]")
+        _log(f" Custom vocabulary: {VOCAB_PATH.name} ({len(self.worker.vocab_mapping)} entries)")
+        _log(" Punctuation: Smart + Voice Commands (IT/EN)")
+        _log(f" Microphone: [{self.recorder.device_index}] {self.recorder.device_name}")
+        _log(f" Model: [{MODEL_SIZE}] ({DEVICE} {COMPUTE_TYPE}) | Audio: [{SOUND_THEME}]")
+        _log(f" Diagnostic log: {LOG_PATH.name}")
+        _log(" Visual indicator active in the Windows System Tray.")
+        _log(" Press Ctrl+C in console or right-click the tray icon to exit.")
         _log("=" * 70)
 
         self.tray.start()
@@ -1227,26 +1209,26 @@ class WhisperDictationDaemon:
                     self._flush_pending.set()
                     self._audio_exec.submit(self._maybe_flush_toggle_chunk, sid)
         except KeyboardInterrupt:
-            _log("\nArresto da console (Ctrl+C)...")
+            _log("\nConsole interrupt (Ctrl+C)...")
         finally:
             self.stop()
             self._audio_exec.shutdown(wait=True)
             self.recorder.close()
             self.audio_queue.put(None)
             self.worker.join()
-            _log("[OK] Demone terminato pulitamente.")
+            _log("[OK] Daemon shut down cleanly.")
 
 
 if __name__ == "__main__":
     mutex = _acquire_single_instance_mutex()
     if not mutex:
-        _log("[!] Un'altra istanza di Whisper Dictation è già attiva in background. Chiusura preventiva.")
+        _log("[!] Another instance of Whisper Dictation is already running. Exiting.")
         sys.exit(0)
     try:
         daemon = WhisperDictationDaemon()
         daemon.run()
     except Exception as exc:
-        _log(f"[!] Errore fatale nel demone: {exc}", logging.ERROR)
+        _log(f"[!] Fatal daemon error: {exc}", logging.ERROR)
         raise
     finally:
         if mutex:

@@ -100,7 +100,7 @@ Evaluated under real-world conditions on Windows 11 with dedicated mobile GPU ha
 ## 5. Custom Vocabulary & Audio Configuration
 
 ### Private Vocabulary (`vocabulary.json`)
-Personal domain terms, acronimi, and phonetic corrections are kept **strictly private** and excluded from Git tracking via `.gitignore`. 
+Personal domain terms, acronyms, and phonetic corrections are kept **strictly private** and excluded from Git tracking via `.gitignore`. 
 On first run or fresh clone, the system automatically bootstraps `vocabulary.json` from [`vocabulary.example.json`](vocabulary.example.json). Any local modifications take effect dynamically in real time without restarting:
 
 ```json
@@ -151,8 +151,8 @@ python -m venv .venv
 
 ### Execution
 - **Silent Background Launch**: Double-click `Invisible_run_dictation.vbs`.
-- **Windows Autostart**: Double-click `attiva_avvio_automatico.bat` once to register into `shell:startup`.
-- **Exit**: Right-click the green tray icon near the Windows taskbar clock and select **"Esci"**.
+- **Windows Autostart**: Double-click `enable_autostart.bat` once to register into `shell:startup` (or `disable_autostart.bat` to remove it).
+- **Exit**: Right-click the tray icon near the Windows taskbar clock and select **"Exit"**.
 
 ---
 

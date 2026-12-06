@@ -12,8 +12,10 @@ __pycache__/
 scratch/
 .system_generated/
 
-# Private user configuration & vocabulary
+# Private user configuration, agent metadata & vocabulary
 vocabulary.json
+CONTEXT.md
+.agents/
 
 # OS and IDE files
 .vscode/

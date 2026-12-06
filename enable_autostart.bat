@@ -1,7 +1,7 @@
 @echo off
 setlocal
 echo ==============================================================
-echo  Configurazione Avvio Automatico - Whisper Dictation Daemon
+echo  Enable Windows Autostart - Whisper Dictation Daemon
 echo ==============================================================
 
 set "TARGET_VBS=%~dp0Invisible_run_dictation.vbs"
@@ -17,12 +17,12 @@ powershell -NoProfile -Command ^
   "$s.Save();"
 
 if exist "%SHORTCUT_PATH%" (
-    echo [OK] Collegamento creato con successo in:
+    echo [OK] Startup shortcut created at:
     echo      %SHORTCUT_PATH%
     echo.
-    echo Whisper Dictation si avviera' automaticamente ad ogni avvio di Windows.
+    echo Whisper Dictation will start automatically on Windows login.
 ) else (
-    echo [ERRORE] Impossibile creare il collegamento in Startup.
+    echo [ERROR] Failed to create Startup shortcut.
 )
 echo ==============================================================
 pause
