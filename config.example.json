@@ -1,0 +1,16 @@
+{
+  "model_size": "small",
+  "device": "cuda",
+  "compute_type": "float16",
+  "language": "it",
+  "sample_rate": 16000,
+  "min_audio_duration_sec": 0.35,
+  "batched_audio_threshold_sec": 28.0,
+  "batch_size": 4,
+  "model_idle_ttl_sec": 180.0,
+  "mic_device_pattern": "AI Noise-cancelling",
+  "sound_theme": "speech",
+  "restore_clipboard": true,
+  "show_tray_icon": true,
+  "log_transcriptions": false
+}
