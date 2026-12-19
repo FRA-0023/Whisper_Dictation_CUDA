@@ -1,3 +1,16 @@
+FROM python:3.11-slim AS builder
+
+ENV PIP_NO_CACHE_DIR=1
+
+# pynput pulls evdev on Linux, which compiles against kernel headers when no wheel matches
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends gcc linux-libc-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements-ci.txt ./
+RUN pip install --upgrade pip \
+    && pip install --prefix=/install -r requirements-ci.txt
+
 FROM python:3.11-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
@@ -9,11 +22,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --create-home --shell /bin/bash appuser
 
-WORKDIR /app
+COPY --from=builder /install /usr/local
 
-COPY requirements-ci.txt ./
-RUN pip install --upgrade pip \
-    && pip install -r requirements-ci.txt
+WORKDIR /app
 
 COPY --chown=appuser:appuser dictation ./dictation
 COPY --chown=appuser:appuser whisper_dictation.py config.example.json vocabulary.example.json ./
