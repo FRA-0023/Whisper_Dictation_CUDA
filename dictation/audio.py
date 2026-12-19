@@ -5,7 +5,11 @@ import time
 from typing import Optional
 
 import numpy as np
-import sounddevice as sd
+
+try:
+    import sounddevice as sd
+except Exception:
+    sd = None
 
 from dictation.config import AppConfig, _log
 
@@ -17,6 +21,8 @@ def resolve_audio_device(
     target_sample_rate: int = _DEFAULT_CONFIG.sample_rate,
 ) -> tuple[Optional[int], str]:
     """Resolve virtual or hardware microphone interfaces compatible with Whisper's 16kHz mono input."""
+    if sd is None:
+        return None, "Audio Unavailable"
     if pattern_or_id is None:
         try:
             default_idx = sd.default.device[0]
@@ -87,6 +93,8 @@ class AudioStreamRecorder:
             self._first_frame_event.set()
 
     def _open_stream(self) -> None:
+        if sd is None:
+            raise RuntimeError("Audio backend (sounddevice/PortAudio) is unavailable.")
         for attempt in range(2):
             try:
                 self.stream = sd.InputStream(
