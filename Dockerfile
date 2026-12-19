@@ -4,7 +4,7 @@ ENV PIP_NO_CACHE_DIR=1
 
 # pynput pulls evdev on Linux, which compiles against kernel headers when no wheel matches
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends gcc linux-libc-dev \
+    && apt-get install -y --no-install-recommends build-essential linux-libc-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY requirements-ci.txt ./
