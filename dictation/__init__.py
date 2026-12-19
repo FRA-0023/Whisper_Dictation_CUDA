@@ -1,0 +1,1 @@
+"""Whisper Dictation modular package."""

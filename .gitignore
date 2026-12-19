@@ -1,0 +1,44 @@
+# Virtual environments and dependencies
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Caches and build artifacts
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.log
+*.lock
+*.tmp
+*.bak
+scratch/
+.system_generated/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.template
+
+# Local datasets, databases and runtime data
+data/
+*.db
+*.sqlite
+*.sqlite3
+
+# Private user configuration, agent metadata & vocabulary
+config.json
+vocabulary.json
+CONTEXT.md
+.agents/
+
+# OS and IDE files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

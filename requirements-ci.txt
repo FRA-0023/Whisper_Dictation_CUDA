@@ -1,0 +1,9 @@
+# Lightweight CPU dependencies for CI and container unit-test builds.
+# For Windows GPU/CUDA runtime, install requirements.txt instead.
+faster-whisper==1.2.1
+sounddevice==0.5.6
+numpy>=1.26.0,<3.0.0
+pynput==1.8.2
+pyperclip==1.11.0
+pystray==0.19.5
+pillow==12.3.0
