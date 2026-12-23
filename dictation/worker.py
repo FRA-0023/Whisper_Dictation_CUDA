@@ -152,6 +152,30 @@ class InferenceWorker(threading.Thread):
             gc.collect()
             _log("[*] Model unloaded from VRAM after idle timeout.")
 
+    def _max_new_tokens_for_prompt(self, prompt: str, duration_sec: float) -> int:
+        # faster-whisper valida len(prompt) + max_new_tokens <= max_length (448),
+        # quindi il tetto ai token generati va sottratto dal budget occupato dal prompt
+        # e dai token speciali (sot_prev, sot_sequence, timestamp/no_timestamps).
+        raw_max_length = getattr(self.model, "max_length", 448)
+        max_length = raw_max_length if isinstance(raw_max_length, int) and raw_max_length > 0 else 448
+        max_prompt_body = max_length // 2 - 1
+
+        tokenizer = getattr(self.model, "hf_tokenizer", None)
+        if tokenizer is not None and prompt.strip():
+            prompt_tokens = len(tokenizer.encode(" " + prompt.strip(), add_special_tokens=False).ids)
+            prompt_tokens = min(prompt_tokens, max_prompt_body)
+        elif prompt.strip():
+            # Fallback prudente per evitare sforamenti anche quando il tokenizer reale non è esposto
+            prompt_tokens = min(len(prompt.split()) * 3 + 12, max_prompt_body)
+        else:
+            prompt_tokens = 0
+
+        # 8 token di margine coprono sot_prev, sot_sequence, token lingua/task e arrotondamenti
+        special_overhead = 8
+        available_tokens = max(1, max_length - prompt_tokens - special_overhead)
+        duration_cap = max(64, int(duration_sec * 20) + 32)
+        return min(available_tokens, duration_cap)
+
     def _transcribe_chunk(self, audio_data: np.ndarray, active_lang: str, context_tail: str = "") -> str:
         if self.model is None:
             raise RuntimeError("Model is not loaded")
@@ -160,7 +184,7 @@ class InferenceWorker(threading.Thread):
         prompt = self.initial_prompt_en if active_lang == "en" else self.initial_prompt_it
 
         # Timestamp abilitati per attivare hallucination_silence_threshold e filtrare pause silenziose
-        max_new_tokens = min(448, max(64, int(duration_sec * 20) + 32))
+        max_new_tokens = self._max_new_tokens_for_prompt(prompt, duration_sec)
         transcribe_kwargs: dict[str, Any] = dict(
             beam_size=3,
             language=active_lang,

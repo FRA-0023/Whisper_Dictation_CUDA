@@ -98,6 +98,44 @@ def test_worker_anti_hallucination_transcribe_params() -> None:
     assert "allucinazione precedente" not in kwargs["initial_prompt"]
 
 
+def test_worker_max_new_tokens_respects_whisper_context_limit() -> None:
+    audio_q: queue.Queue = queue.Queue()
+    injector = MagicMock(spec=TextInjector)
+    worker = InferenceWorker(audio_q, injector, tray=None, config=AppConfig())
+
+    fake_tokenizer = MagicMock()
+    fake_tokenizer.encode.return_value = MagicMock(ids=[0] * 32)
+    mock_model = MagicMock()
+    mock_model.max_length = 448
+    mock_model.hf_tokenizer = fake_tokenizer
+    mock_model.transcribe.return_value = ([], None)
+    mock_batched = MagicMock()
+    mock_batched.transcribe.return_value = ([], None)
+    worker.model = mock_model
+    worker.batched_model = mock_batched
+
+    # Audio da 25s (sopra la vecchia soglia di crash ~19s)
+    audio_25s = np.ones(16000 * 25, dtype=np.float32) * 0.2
+    worker._transcribe_chunk(audio_25s, "it")
+    _, kwargs_25s = mock_model.transcribe.call_args
+    assert kwargs_25s["max_new_tokens"] == 408
+    assert kwargs_25s["max_new_tokens"] + 36 <= 448
+
+    # Audio da 40s (batched) con prompt eccezionalmente lungo (viene troncato da faster-whisper a 223 token)
+    fake_tokenizer.encode.return_value = MagicMock(ids=[0] * 300)
+    audio_40s = np.ones(16000 * 40, dtype=np.float32) * 0.2
+    worker._transcribe_chunk(audio_40s, "it")
+    _, kwargs_40s = mock_batched.transcribe.call_args
+    assert kwargs_40s["max_new_tokens"] == 217
+    assert kwargs_40s["max_new_tokens"] + 223 <= 448
+
+    # Fallback senza hf_tokenizer esposto
+    mock_model.hf_tokenizer = None
+    worker._transcribe_chunk(audio_25s, "it")
+    _, kwargs_fallback = mock_model.transcribe.call_args
+    assert kwargs_fallback["max_new_tokens"] < 412
+
+
 def test_audio_recorder_stop_tail_grace() -> None:
     with patch("dictation.audio.resolve_audio_device", return_value=(0, "MockMic")):
         recorder = AudioStreamRecorder()
