@@ -61,8 +61,8 @@ Commercial cloud speech-to-text clients (such as Wispr Flow) introduce recurring
            +-----------------------------+                                   |
            | InferenceWorker Thread      |                                   |
            | faster-whisper (CTranslate2)|                                   |
-           | CUDA FP16, beam_size=1      |                                   |
-           | Dynamic vocabulary prompt   |                                   |
+           | CUDA FP16, beam_size=5      |                                   |
+           | Prompt budget guard (<=448) |                                   |
            +-------------+---------------+                                   |
                          |                                                   |
                          v                                                   |
@@ -158,7 +158,7 @@ python -m venv .venv
 
 Copy `config.example.json` to `config.json` and, if needed, `.env.template` to `.env` for local environment overrides.
 
-### Verification Suite (12 Unit Tests)
+### Verification Suite (13 Unit Tests)
 ```bash
 python -m compileall -q dictation tests whisper_dictation.py test_dictation.py
 python -m ruff check .
