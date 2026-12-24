@@ -87,12 +87,14 @@ def test_worker_anti_hallucination_transcribe_params() -> None:
     worker._transcribe_chunk(audio, "it", context_tail="allucinazione precedente")
 
     _, kwargs = mock_model.transcribe.call_args
+    assert kwargs["beam_size"] == 5
     assert kwargs["without_timestamps"] is False
     assert kwargs["hallucination_silence_threshold"] == 0.8
-    assert kwargs["log_prob_threshold"] == -0.8
+    assert kwargs["compression_ratio_threshold"] == 2.4
+    assert kwargs["log_prob_threshold"] == -1.0
     assert kwargs["no_speech_threshold"] == 0.5
     assert kwargs["hotwords"] is None
-    assert kwargs["vad_parameters"]["threshold"] == 0.5
+    assert kwargs["vad_parameters"]["threshold"] == 0.35
     assert kwargs["vad_parameters"]["min_speech_duration_ms"] == 120
     assert kwargs["vad_parameters"]["speech_pad_ms"] == 350
     assert "allucinazione precedente" not in kwargs["initial_prompt"]

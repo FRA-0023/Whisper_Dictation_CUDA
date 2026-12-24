@@ -186,19 +186,19 @@ class InferenceWorker(threading.Thread):
         # Timestamp abilitati per attivare hallucination_silence_threshold e filtrare pause silenziose
         max_new_tokens = self._max_new_tokens_for_prompt(prompt, duration_sec)
         transcribe_kwargs: dict[str, Any] = dict(
-            beam_size=3,
+            beam_size=5,
             language=active_lang,
             temperature=0.0,
             repetition_penalty=1.05,
-            compression_ratio_threshold=2.2,
-            log_prob_threshold=-0.8,
+            compression_ratio_threshold=2.4,
+            log_prob_threshold=-1.0,
             no_speech_threshold=0.5,
             hallucination_silence_threshold=0.8,
             condition_on_previous_text=False,
             without_timestamps=False,
             vad_filter=True,
             vad_parameters=dict(
-                threshold=0.5,
+                threshold=0.35,
                 min_speech_duration_ms=120,
                 min_silence_duration_ms=450,
                 speech_pad_ms=350,
