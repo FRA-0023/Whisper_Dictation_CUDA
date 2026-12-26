@@ -65,6 +65,10 @@ def test_punctuation_and_hallucinations() -> None:
     out_en = format_punctuation_and_vocabulary("could you check the dataset question mark", {}, language="en")
     assert out_en == "Could you check the dataset?"
 
+    assert format_punctuation_and_vocabulary("ma ma non possiamo cambiarlo", {}) == "Ma non possiamo cambiarlo."
+    assert format_punctuation_and_vocabulary("risultato molto molto buono", {}) == "Risultato molto molto buono."
+    assert format_punctuation_and_vocabulary("aggiorna il readmedia senza pusciare", {"readmedia": "README", "pusciare": "pushare"}) == "Aggiorna il README senza pushare."
+
 
 def test_audio_normalization_noise_floor_and_gain_cap() -> None:
     low_noise = np.full(1600, 0.02, dtype=np.float32)

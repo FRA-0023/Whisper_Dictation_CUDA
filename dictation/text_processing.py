@@ -72,6 +72,11 @@ _SINGLE_WORD_COMMANDS_EN = [
 _DEDUP_BEFORE_STRONG_RE = re.compile(r'[,;:]+\s*([.?!])')
 _DEDUP_DOTS_RE = re.compile(r'\.{2,}')
 _DEDUP_COMMAS_RE = re.compile(r',{2,}')
+# Collassa solo balbettii/ripetizioni accidentali di parole funzionali lasciando intatti rafforzativi intenzionali (es. "molto molto")
+_DEDUP_STUTTER_RE = re.compile(
+    r'\b(a|e|o|i|è|ma|che|di|da|in|per|con|su|la|le|lo|il|gli|un|una|se|non|si|ti|mi|ci|vi|ho|ha|the|and|to|of|is|it|that|for|but)\s+\1\b',
+    re.IGNORECASE,
+)
 _PROTECTED_URL_EMAIL_RE = re.compile(
     r'https?://\S+|'
     r'\b[\w.+-]+@[\w-]+\.[\w.-]+\b'
@@ -239,6 +244,7 @@ def format_punctuation_and_vocabulary(
     text = _DEDUP_BEFORE_STRONG_RE.sub(r'\1', text)
     text = _DEDUP_DOTS_RE.sub('.', text)
     text = _DEDUP_COMMAS_RE.sub(',', text)
+    text = _DEDUP_STUTTER_RE.sub(r'\1', text)
 
     # Protegge dotfile (.gitignore) e identificatori puntati (data.table, file.py) dalla spaziatura
     text = _PROTECTED_DOTTED_RE.sub(_stash_tech, text)
