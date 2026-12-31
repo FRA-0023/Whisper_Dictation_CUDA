@@ -118,7 +118,10 @@ class TextInjector:
                 ctypes.windll.user32.keybd_event(0x08, 0, 2, 0)
                 time.sleep(0.01)
 
-        text_to_paste = text.strip() + " "
+        stripped = text.strip(" \t")
+        if not stripped:
+            return
+        text_to_paste = stripped if stripped.endswith("\n") else stripped + " "
 
         # SendInput Unicode su riga singola breve preserva immagini/file negli appunti;
         # testi lunghi o multilinea usano Ctrl+V perché \n via Invio spedirebbe messaggi nelle chat.
