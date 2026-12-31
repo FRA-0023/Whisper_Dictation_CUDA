@@ -74,7 +74,7 @@ _DEDUP_DOTS_RE = re.compile(r'\.{2,}')
 _DEDUP_COMMAS_RE = re.compile(r',{2,}')
 # Collassa solo balbettii/ripetizioni accidentali di parole funzionali lasciando intatti rafforzativi intenzionali (es. "molto molto")
 _DEDUP_STUTTER_RE = re.compile(
-    r'\b(a|e|o|i|è|ma|che|di|da|in|per|con|su|la|le|lo|il|gli|un|una|se|non|si|ti|mi|ci|vi|ho|ha|the|and|to|of|is|it|that|for|but)\s+\1\b',
+    r'\b(a|e|o|i|è|ma|che|di|da|in|per|con|su|la|le|lo|il|gli|un|una|se|non|si|ti|mi|ci|vi|ho|ha|the|and|to|of|is|it|that|for|but)(?:\s+\1)+\b',
     re.IGNORECASE,
 )
 _PROTECTED_URL_EMAIL_RE = re.compile(

@@ -41,7 +41,7 @@ class TrayIndicator:
         self.config = config
         self.language = initial_lang.lower()
         self.current_state = "idle"
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._icon_cache: dict[str, Any] = {}
         self.icon: Optional[Any] = None
         self._enabled = HAS_TRAY and config.show_tray_icon
@@ -99,9 +99,8 @@ class TrayIndicator:
     def set_language(self, language: str) -> None:
         with self._lock:
             self.language = language.lower()
-            is_idle = self.current_state == "idle"
-        if is_idle:
-            self.set_state("idle")
+            if self.current_state == "idle":
+                self.set_state("idle")
 
     def set_state(self, state: str, detail: str = "") -> None:
         if not self._enabled or not self.icon:
@@ -110,18 +109,18 @@ class TrayIndicator:
             self.current_state = state
             lang_tag = self.language.upper()
             idle_color = self._get_idle_color()
-        try:
-            if state == "recording":
-                self.icon.icon = self._get_cached_image(self.COLOR_RECORDING)
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: RECORDING ({detail})..."
-            elif state == "transcribing":
-                self.icon.icon = self._get_cached_image(self.COLOR_TRANSCRIBING)
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: Transcribing on GPU..."
-            else:
-                self.icon.icon = self._get_cached_image(idle_color)
-                self.icon.title = f"Whisper Dictation [{lang_tag}]: Listening [{self.short_label}] / [{self.long_label}]"
-        except Exception:
-            pass
+            try:
+                if state == "recording":
+                    self.icon.icon = self._get_cached_image(self.COLOR_RECORDING)
+                    self.icon.title = f"Whisper Dictation [{lang_tag}]: RECORDING ({detail})..."
+                elif state == "transcribing":
+                    self.icon.icon = self._get_cached_image(self.COLOR_TRANSCRIBING)
+                    self.icon.title = f"Whisper Dictation [{lang_tag}]: Transcribing on GPU..."
+                else:
+                    self.icon.icon = self._get_cached_image(idle_color)
+                    self.icon.title = f"Whisper Dictation [{lang_tag}]: Listening [{self.short_label}] / [{self.long_label}]"
+            except Exception:
+                pass
 
     def stop(self) -> None:
         if self._enabled and self.icon:

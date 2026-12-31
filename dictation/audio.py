@@ -62,6 +62,8 @@ def resolve_audio_device(
 
 def _normalize_audio_chunk(audio_data: np.ndarray) -> np.ndarray:
     """Normalizza l'ampiezza sul 99.5° percentile strided con tetto al guadagno per evitare amplificazione del rumore."""
+    if audio_data.size == 0:
+        return audio_data
     sample_view = audio_data[::8] if len(audio_data) >= 8192 else audio_data
     ref_amp = float(np.percentile(np.abs(sample_view), 99.5))
     if ref_amp > 0.035:

@@ -66,11 +66,36 @@ def test_punctuation_and_hallucinations() -> None:
     assert out_en == "Could you check the dataset?"
 
     assert format_punctuation_and_vocabulary("ma ma non possiamo cambiarlo", {}) == "Ma non possiamo cambiarlo."
+    assert format_punctuation_and_vocabulary("ma ma ma non possiamo cambiarlo", {}) == "Ma non possiamo cambiarlo."
     assert format_punctuation_and_vocabulary("risultato molto molto buono", {}) == "Risultato molto molto buono."
     assert format_punctuation_and_vocabulary("aggiorna il readmedia senza pusciare", {"readmedia": "README", "pusciare": "pushare"}) == "Aggiorna il README senza pushare."
 
 
+def test_load_config_validates_bounds_and_bool_mic(tmp_path: Path) -> None:
+    cfg_path = tmp_path / "config.json"
+    cfg_path.write_text(
+        json.dumps(
+            {
+                "sample_rate": 0,
+                "batch_size": -2,
+                "batched_audio_threshold_sec": "bad",
+                "mic_device_pattern": True,
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = load_config(config_path=cfg_path, example_path=tmp_path / "missing.json")
+    defaults = AppConfig()
+    assert cfg.sample_rate == defaults.sample_rate
+    assert cfg.batch_size == defaults.batch_size
+    assert cfg.batched_audio_threshold_sec == defaults.batched_audio_threshold_sec
+    assert cfg.mic_device_pattern == defaults.mic_device_pattern
+
+
 def test_audio_normalization_noise_floor_and_gain_cap() -> None:
+    empty = np.array([], dtype=np.float32)
+    assert _normalize_audio_chunk(empty).size == 0
+
     low_noise = np.full(1600, 0.02, dtype=np.float32)
     np.testing.assert_array_equal(_normalize_audio_chunk(low_noise), low_noise)
 
@@ -271,5 +296,123 @@ def test_daemon_hotkeys_and_idempotent_stop() -> None:
             daemon.stop()
             daemon.stop()
             assert daemon.stop_event.is_set()
+        finally:
+            daemon._audio_exec.shutdown(wait=True)
+
+
+def test_injector_preserves_newline_commands() -> None:
+    injector = TextInjector(restore_clipboard=False)
+    with (
+        patch.object(injector, "_wait_for_physical_release"),
+        patch("dictation.injector.pyperclip.copy") as mock_copy,
+        patch.object(injector._kb, "pressed"),
+        patch.object(injector._kb, "press"),
+        patch.object(injector._kb, "release"),
+        patch("dictation.injector.time.sleep"),
+    ):
+        injector.inject("\n")
+        mock_copy.assert_called_with("\n")
+
+        injector.inject("Ciao.\n")
+        mock_copy.assert_called_with("Ciao.\n")
+
+
+def test_worker_session_cleanup_and_failed_fallback_reset() -> None:
+    audio_q: queue.Queue = queue.Queue()
+    injector = MagicMock(spec=TextInjector)
+    cfg = AppConfig(log_transcriptions=False, min_audio_duration_sec=0.1)
+    worker = InferenceWorker(audio_q, injector, tray=None, config=cfg)
+
+    with patch("dictation.worker.WhisperModel", side_effect=RuntimeError("no model")):
+        with pytest.raises(RuntimeError, match="no model"):
+            worker._load_model()
+    assert worker.model is None
+    assert worker.batched_model is None
+
+    worker.model = MagicMock()
+    worker.batched_model = MagicMock()
+    audio = np.ones(3200, dtype=np.float32)
+
+    def _fake_transcribe(chunk: np.ndarray, lang: str) -> str:
+        if float(chunk[0]) > 0.5:
+            raise RuntimeError("tail failure")
+        return "primo segmento"
+
+    with patch.object(worker, "_transcribe_chunk", side_effect=_fake_transcribe):
+        audio_q.put((audio * 0.2, False, "it", 42, False))
+        audio_q.put((audio * 0.9, False, "it", 42, True))
+        audio_q.put(None)
+        worker.run()
+
+    assert 42 not in worker._session_chunks
+    injector.inject.assert_called_once_with("Primo segmento", erase_ghost_char=False)
+
+
+def test_daemon_toggle_flush_avoids_concat_during_speech_and_commits_pause() -> None:
+    cfg = AppConfig(show_tray_icon=False, sound_theme="mute", sample_rate=16000)
+    with (
+        patch("dictation.daemon.AudioStreamRecorder") as mock_rec_cls,
+        patch("dictation.daemon.InferenceWorker") as mock_worker_cls,
+    ):
+        mock_rec = mock_rec_cls.return_value
+        mock_rec.device_name = "MockMic"
+        mock_rec.device_index = 0
+        mock_rec._recording.is_set.return_value = True
+        mock_worker_cls.return_value.vocab_mapping = {}
+
+        daemon = WhisperDictationDaemon(config=cfg)
+        try:
+            daemon._exec_toggle_sid = 7
+            # 13 seconds of loud speech split across 0.2s frames
+            speech_frame = np.full(3200, 0.2, dtype=np.float32)
+            daemon._toggle_buffer = [speech_frame.copy() for _ in range(64)]
+            daemon._toggle_samples = 64 * 3200
+            mock_rec.drain_frames.return_value = speech_frame.copy()
+
+            daemon._maybe_flush_toggle_chunk(7)
+            assert daemon.audio_queue.empty()
+            # Must not compact/concatenate the full buffer while speech continues
+            assert len(daemon._toggle_buffer) == 65
+
+            # Append 0.85s+ of silence so the pause detector commits the head
+            mock_rec.drain_frames.return_value = np.zeros(int(0.90 * 16000), dtype=np.float32)
+            daemon._maybe_flush_toggle_chunk(7)
+            assert daemon.audio_queue.qsize() == 1
+            committed, _, _, sid, is_final = daemon.audio_queue.get_nowait()
+            assert sid == 7
+            assert is_final is False
+            assert len(committed) > 12 * 16000
+            assert daemon._toggle_samples == int(0.25 * 16000)
+        finally:
+            daemon._audio_exec.shutdown(wait=True)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Win32 GetAsyncKeyState watchdog")
+def test_daemon_stale_hold_watchdog_recovers_dropped_keyup() -> None:
+    cfg = AppConfig(show_tray_icon=False, sound_theme="mute")
+    with (
+        patch("dictation.daemon.AudioStreamRecorder") as mock_rec_cls,
+        patch("dictation.daemon.InferenceWorker") as mock_worker_cls,
+        patch("dictation.daemon.ctypes.windll.user32.GetAsyncKeyState", return_value=0),
+    ):
+        mock_rec_cls.return_value.device_name = "MockMic"
+        mock_rec_cls.return_value.device_index = 0
+        mock_worker_cls.return_value.vocab_mapping = {}
+
+        daemon = WhisperDictationDaemon(config=cfg)
+        try:
+            with daemon._state_lock:
+                daemon.active_mode = "HOLD"
+                daemon.pressed_keys.update({"alt", "a"})
+
+            daemon._check_stale_hold()
+            assert daemon.active_mode == "HOLD"
+
+            with patch.object(daemon._audio_exec, "submit") as mock_submit:
+                daemon._check_stale_hold()
+                assert daemon.active_mode is None
+                assert "alt" not in daemon.pressed_keys
+                assert "a" not in daemon.pressed_keys
+                mock_submit.assert_called_once()
         finally:
             daemon._audio_exec.shutdown(wait=True)

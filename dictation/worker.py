@@ -116,11 +116,18 @@ class InferenceWorker(threading.Thread):
             _log("[OK] Model and Silero VAD ready for low-latency dictation.")
         except Exception as exc:
             _log(f"[!] CUDA error ({exc}). Falling back to CPU INT8...", logging.WARNING)
-            self.model = WhisperModel(self.config.model_size, device="cpu", compute_type="int8")
-            self.batched_model = BatchedInferencePipeline(self.model)
-            dummy = np.zeros(self.config.sample_rate, dtype=np.float32)
-            list(self.model.transcribe(dummy, beam_size=1, vad_filter=True, without_timestamps=True)[0])
-            _log("[OK] CPU model ready.")
+            self.batched_model = None
+            self.model = None
+            try:
+                self.model = WhisperModel(self.config.model_size, device="cpu", compute_type="int8")
+                self.batched_model = BatchedInferencePipeline(self.model)
+                dummy = np.zeros(self.config.sample_rate, dtype=np.float32)
+                list(self.model.transcribe(dummy, beam_size=1, vad_filter=True, without_timestamps=True)[0])
+                _log("[OK] CPU model ready.")
+            except Exception:
+                self.batched_model = None
+                self.model = None
+                raise
 
         # Re-pack hotwords with the actual BPE tokenizer on the next transcription
         self._vocab_mtime_ns = None
@@ -229,8 +236,9 @@ class InferenceWorker(threading.Thread):
                 continue
 
             if item is None:
+                # Wait for any in-flight async load to finish or cancel before unloading VRAM
+                self._load_exec.shutdown(wait=True, cancel_futures=True)
                 self._unload_model(force=True)
-                self._load_exec.shutdown(wait=False)
                 self.audio_queue.task_done()
                 break
 
@@ -256,8 +264,14 @@ class InferenceWorker(threading.Thread):
                 ):
                     self._ensure_model_loaded()
                     self._reload_vocabulary()
-                    chunk_text = self._transcribe_chunk(audio_data, active_lang)
-                    self._last_used_at = time.monotonic()
+                    try:
+                        chunk_text = self._transcribe_chunk(audio_data, active_lang)
+                        self._last_used_at = time.monotonic()
+                    except Exception as e:
+                        if is_final and session_id is not None and session_id in self._session_chunks:
+                            _log(f"[!] Errore sul chunk finale della sessione {session_id}: {e}", logging.ERROR)
+                        else:
+                            raise
                 else:
                     self._reload_vocabulary()
 
@@ -293,6 +307,8 @@ class InferenceWorker(threading.Thread):
             except Exception as e:
                 _log(f"[!] Errore durante l'inferenza: {e}", logging.ERROR)
             finally:
+                if is_final and session_id is not None:
+                    self._session_chunks.pop(session_id, None)
                 if self.tray and is_final:
                     self.tray.set_state("idle")
                 self.audio_queue.task_done()

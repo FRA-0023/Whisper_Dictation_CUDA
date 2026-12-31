@@ -64,6 +64,8 @@ class WhisperDictationDaemon:
         self._active_toggle_sid: Optional[int] = None
         self._exec_toggle_sid: Optional[int] = None
         self._toggle_buffer: list[np.ndarray] = []
+        self._toggle_samples = 0
+        self._stale_hold_polls = 0
         self._flush_pending = threading.Event()
         # Executor a singolo thread per eseguire start/stop audio in FIFO senza bloccare WH_KEYBOARD_LL
         self._audio_exec = ThreadPoolExecutor(max_workers=1, thread_name_prefix="audio-ctrl")
@@ -112,6 +114,7 @@ class WhisperDictationDaemon:
     def _begin_recording(self, tray_label: str, log_msg: str, toggle_sid: Optional[int] = None) -> None:
         try:
             self._toggle_buffer.clear()
+            self._toggle_samples = 0
             self._exec_toggle_sid = toggle_sid
             self.recorder.start()
             self.worker.ensure_model_async()
@@ -126,6 +129,20 @@ class WhisperDictationDaemon:
             self._exec_toggle_sid = None
             self.tray.set_state("idle")
 
+    @staticmethod
+    def _extract_tail(chunks: list[np.ndarray], tail_samples: int) -> np.ndarray:
+        """Collect only the trailing tail_samples across chunks without concatenating the full buffer."""
+        collected: list[np.ndarray] = []
+        remaining = tail_samples
+        for chunk in reversed(chunks):
+            if len(chunk) >= remaining:
+                collected.append(chunk[-remaining:])
+                break
+            collected.append(chunk)
+            remaining -= len(chunk)
+        collected.reverse()
+        return collected[0] if len(collected) == 1 else np.concatenate(collected)
+
     def _maybe_flush_toggle_chunk(self, sid: int) -> None:
         """Pre-trascrive i segmenti completati sulle pause lunghe di ALT+Q mentre si continua a parlare."""
         try:
@@ -134,29 +151,43 @@ class WhisperDictationDaemon:
             chunk = self.recorder.drain_frames()
             if chunk is not None:
                 self._toggle_buffer.append(chunk)
+                self._toggle_samples += len(chunk)
             if not self._toggle_buffer:
                 return
 
-            total_samples = sum(len(c) for c in self._toggle_buffer)
-            if total_samples < int(12.0 * self.config.sample_rate):
+            if self._toggle_samples < int(12.0 * self.config.sample_rate):
                 return
 
-            buf = np.concatenate(self._toggle_buffer)
             tail_samples = int(0.85 * self.config.sample_rate)
             keep_samples = int(0.25 * self.config.sample_rate)
-            head = buf[:-tail_samples]
-            tail = buf[-tail_samples:]
+            if self._toggle_samples <= tail_samples:
+                return
 
-            head_rms = float(np.sqrt(np.mean(head[::8] * head[::8])))
-            tail_rms = float(np.sqrt(np.mean(tail[::4] * tail[::4])))
+            # Inspect only the trailing 0.85s first so continuous speech avoids O(N^2) buffer copies
+            tail = self._extract_tail(self._toggle_buffer, tail_samples)
             tail_max = float(np.max(np.abs(tail)))
+            if tail_max >= 0.035:
+                return
 
-            if head_rms > 0.006 and tail_rms < max(0.006, 0.18 * head_rms) and tail_max < 0.035:
+            tail_rms = float(np.sqrt(np.mean(tail[::4] * tail[::4])))
+            if tail_rms >= 0.035:
+                return
+
+            buf = self._toggle_buffer[0] if len(self._toggle_buffer) == 1 else np.concatenate(self._toggle_buffer)
+            head = buf[:-tail_samples]
+            head_rms = float(np.sqrt(np.mean(head[::8] * head[::8])))
+
+            if head_rms > 0.006 and tail_rms < max(0.006, 0.18 * head_rms):
                 commit = buf[:-keep_samples]
-                self._toggle_buffer = [buf[-keep_samples:]]
+                remainder = buf[-keep_samples:]
+                self._toggle_buffer = [remainder]
+                self._toggle_samples = len(remainder)
                 with self._state_lock:
                     lang = self.current_language
                 self.audio_queue.put((_normalize_audio_chunk(commit), False, lang, sid, False))
+            else:
+                self._toggle_buffer = [buf]
+                self._toggle_samples = len(buf)
         finally:
             self._flush_pending.clear()
 
@@ -179,10 +210,11 @@ class WhisperDictationDaemon:
             tail_raw = self.recorder.stop(normalize=False)
             parts = list(self._toggle_buffer)
             self._toggle_buffer.clear()
+            self._toggle_samples = 0
             if tail_raw is not None:
                 parts.append(tail_raw)
             if parts:
-                combined = np.concatenate(parts)
+                combined = parts[0] if len(parts) == 1 else np.concatenate(parts)
                 final_audio = (
                     _normalize_audio_chunk(combined)
                     if len(combined) / self.config.sample_rate >= self.config.min_audio_duration_sec
@@ -201,16 +233,18 @@ class WhisperDictationDaemon:
 
     def on_press(self, raw_key):
         norm_key = self._normalize_key(raw_key)
-        self._prune_stale_modifiers(norm_key)
-        self.pressed_keys.add(norm_key)
+        with self._state_lock:
+            self._prune_stale_modifiers(norm_key)
+            self.pressed_keys.add(norm_key)
+            pressed = set(self.pressed_keys)
 
-        if any(chord.issubset(self.pressed_keys) for chord in LANG_TOGGLE_CHORDS):
+        if any(chord.issubset(pressed) for chord in LANG_TOGGLE_CHORDS):
             if not self.lang_latched:
                 self.lang_latched = True
                 self.toggle_language()
             return
 
-        if any(chord.issubset(self.pressed_keys) for chord in LONG_CHORDS):
+        if any(chord.issubset(pressed) for chord in LONG_CHORDS):
             if not self.toggle_latched:
                 self.toggle_latched = True
                 with self._state_lock:
@@ -246,7 +280,7 @@ class WhisperDictationDaemon:
                     )
             return
 
-        if SHORT_CHORD.issubset(self.pressed_keys):
+        if SHORT_CHORD.issubset(pressed):
             with self._state_lock:
                 should_begin = self.active_mode is None
                 if should_begin:
@@ -269,16 +303,17 @@ class WhisperDictationDaemon:
                 if norm_key == "alt" and "a" in self.pressed_keys:
                     self.alt_released_before_key = True
 
-        self.pressed_keys.discard(norm_key)
+            self.pressed_keys.discard(norm_key)
+            pressed = set(self.pressed_keys)
 
-        if not any(chord.issubset(self.pressed_keys) for chord in LANG_TOGGLE_CHORDS):
+        if not any(chord.issubset(pressed) for chord in LANG_TOGGLE_CHORDS):
             self.lang_latched = False
 
-        if not any(chord.issubset(self.pressed_keys) for chord in LONG_CHORDS):
+        if not any(chord.issubset(pressed) for chord in LONG_CHORDS):
             self.toggle_latched = False
 
         with self._state_lock:
-            should_end = self.active_mode == "HOLD" and not SHORT_CHORD.issubset(self.pressed_keys)
+            should_end = self.active_mode == "HOLD" and not SHORT_CHORD.issubset(pressed)
             if should_end:
                 self.active_mode = None
                 erase_ghost = self.alt_released_before_key
@@ -291,6 +326,38 @@ class WhisperDictationDaemon:
                 None,
                 lang,
             )
+
+    def _check_stale_hold(self) -> None:
+        """Recover HOLD mode when Windows drops WM_KEYUP across elevated or UAC windows."""
+        if sys.platform != "win32":
+            return
+        alt_down = bool(ctypes.windll.user32.GetAsyncKeyState(0x12) & 0x8000)
+        a_down = bool(ctypes.windll.user32.GetAsyncKeyState(0x41) & 0x8000)
+        if alt_down or a_down:
+            self._stale_hold_polls = 0
+            return
+        self._stale_hold_polls += 1
+        if self._stale_hold_polls < 2:
+            return
+
+        with self._state_lock:
+            if self.active_mode != "HOLD":
+                self._stale_hold_polls = 0
+                return
+            self.active_mode = None
+            self.pressed_keys.discard("alt")
+            self.pressed_keys.discard("a")
+            erase_ghost = self.alt_released_before_key
+            lang = self.current_language
+            self._stale_hold_polls = 0
+
+        self._audio_exec.submit(
+            self._end_recording,
+            erase_ghost,
+            f"[* HOLD WATCHDOG RELEASE (ALT+A) [{lang.upper()}]: Transcribing...]",
+            None,
+            lang,
+        )
 
     def stop(self) -> None:
         if self.stop_event.is_set():
@@ -327,6 +394,10 @@ class WhisperDictationDaemon:
                 with self._state_lock:
                     mode = self.active_mode
                     sid = self._active_toggle_sid
+                if mode == "HOLD":
+                    self._check_stale_hold()
+                else:
+                    self._stale_hold_polls = 0
                 if mode == "TOGGLE" and sid is not None and not self._flush_pending.is_set():
                     self._flush_pending.set()
                     self._audio_exec.submit(self._maybe_flush_toggle_chunk, sid)

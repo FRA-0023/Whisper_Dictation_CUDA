@@ -1,13 +1,14 @@
 import ctypes
 import json
 import logging
+import math
 import os
 import shutil
 import sys
 from dataclasses import dataclass
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 LOG_PATH = BASE_DIR / "whisper_dictation.log"
@@ -139,6 +140,30 @@ def play_soft_sound(action: str, sound_theme: str = "speech") -> None:
                 pass
 
 
+def _coerce_int(value: Any, default: int, minimum: int) -> int:
+    if isinstance(value, bool):
+        return default
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        return default
+    return parsed if parsed >= minimum else default
+
+
+def _coerce_float(value: Any, default: float, minimum: float, inclusive: bool = True) -> float:
+    if isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return default
+    if not math.isfinite(parsed):
+        return default
+    if inclusive:
+        return parsed if parsed >= minimum else default
+    return parsed if parsed > minimum else default
+
+
 def load_config(
     config_path: Path = CONFIG_PATH,
     example_path: Path = CONFIG_EXAMPLE_PATH,
@@ -169,7 +194,7 @@ def load_config(
         lang = defaults.language
 
     mic_pattern = raw.get("mic_device_pattern", defaults.mic_device_pattern)
-    if mic_pattern is not None and not isinstance(mic_pattern, (str, int)):
+    if mic_pattern is not None and (isinstance(mic_pattern, bool) or not isinstance(mic_pattern, (str, int))):
         mic_pattern = defaults.mic_device_pattern
 
     return AppConfig(
@@ -177,11 +202,24 @@ def load_config(
         device=str(raw.get("device", defaults.device)),
         compute_type=str(raw.get("compute_type", defaults.compute_type)),
         language=lang,
-        sample_rate=int(raw.get("sample_rate", defaults.sample_rate)),
-        min_audio_duration_sec=float(raw.get("min_audio_duration_sec", defaults.min_audio_duration_sec)),
-        batched_audio_threshold_sec=float(raw.get("batched_audio_threshold_sec", defaults.batched_audio_threshold_sec)),
-        batch_size=int(raw.get("batch_size", defaults.batch_size)),
-        model_idle_ttl_sec=float(raw.get("model_idle_ttl_sec", defaults.model_idle_ttl_sec)),
+        sample_rate=_coerce_int(raw.get("sample_rate", defaults.sample_rate), defaults.sample_rate, minimum=8000),
+        min_audio_duration_sec=_coerce_float(
+            raw.get("min_audio_duration_sec", defaults.min_audio_duration_sec),
+            defaults.min_audio_duration_sec,
+            minimum=0.0,
+        ),
+        batched_audio_threshold_sec=_coerce_float(
+            raw.get("batched_audio_threshold_sec", defaults.batched_audio_threshold_sec),
+            defaults.batched_audio_threshold_sec,
+            minimum=0.0,
+            inclusive=False,
+        ),
+        batch_size=_coerce_int(raw.get("batch_size", defaults.batch_size), defaults.batch_size, minimum=1),
+        model_idle_ttl_sec=_coerce_float(
+            raw.get("model_idle_ttl_sec", defaults.model_idle_ttl_sec),
+            defaults.model_idle_ttl_sec,
+            minimum=0.0,
+        ),
         mic_device_pattern=mic_pattern,
         sound_theme=str(raw.get("sound_theme", defaults.sound_theme)),
         restore_clipboard=bool(raw.get("restore_clipboard", defaults.restore_clipboard)),
